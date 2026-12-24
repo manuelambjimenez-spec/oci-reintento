@@ -59,7 +59,7 @@ jobs:
           }
           if lanzar VM.Standard.A1.Flex "$OCI_IMG_A1" --shape-config '{"ocpus":2,"memoryInGBs":12}'; then
             OK="Ampere 2 OCPU / 12 GB"
-          elif lanzar VM.Standard.E2.1.Micro "$OCI_IMG_MICRO"; then
+          elif sleep 30 && lanzar VM.Standard.E2.1.Micro "$OCI_IMG_MICRO"; then
             OK="Micro"
           else
             echo "Sin hueco esta vez. Se reintenta en 10 minutos."; exit 0
