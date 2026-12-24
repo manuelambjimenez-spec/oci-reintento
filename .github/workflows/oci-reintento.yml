@@ -1,0 +1,70 @@
+name: oci-reintento
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  issues: write
+
+jobs:
+  intento:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Preparar OCI
+        env:
+          OCI_ENV: ${{ secrets.OCI_ENV }}
+          OCI_KEY: ${{ secrets.OCI_KEY }}
+        run: |
+          pip install --quiet oci-cli
+          mkdir -p ~/.oci
+          printf '%s\n' "$OCI_KEY" | tr -d '\r' > ~/.oci/key.pem
+          printf '%s\n' "$OCI_ENV" | tr -d '\r' > ~/oci_env.sh
+          chmod 600 ~/.oci/key.pem ~/oci_env.sh
+          source ~/oci_env.sh
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=eu-madrid-1\nkey_file=%s\n' \
+            "$OCI_USER" "$OCI_FP" "$OCI_TENANCY" "$HOME/.oci/key.pem" > ~/.oci/config
+          chmod 600 ~/.oci/config
+
+      - name: Intentar crear la maquina
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPPRESS_LABEL_WARNING: "True"
+        run: |
+          source ~/oci_env.sh
+          EXISTE=$(oci compute instance list -c "$OCI_TENANCY" --display-name freqtrade-h7 \
+            --query 'length(data[?"lifecycle-state"!=`TERMINATED`])' --raw-output 2>/dev/null || echo "ERROR")
+          if [ "$EXISTE" = "ERROR" ]; then echo "No puedo conectar con Oracle: revisa los secretos"; exit 1; fi
+          if [ -n "$EXISTE" ] && [ "$EXISTE" != "0" ]; then
+            echo "La maquina ya existe"; gh workflow disable oci-reintento -R "$GITHUB_REPOSITORY"; exit 0
+          fi
+          printf '%s\n' "$SSH_PUB" > ~/ssh.pub
+          lanzar() {
+            local shape=$1 img=$2; shift 2
+            local out
+            if out=$(oci compute instance launch -c "$OCI_TENANCY" --availability-domain "$OCI_AD" \
+                --display-name freqtrade-h7 --subnet-id "$OCI_SUBNET" --assign-public-ip true \
+                --ssh-authorized-keys-file ~/ssh.pub --shape "$shape" --image-id "$img" "$@" 2>&1); then
+              return 0
+            fi
+            echo "$shape: $(printf '%s' "$out" | grep -o '"message": "[^"]*"' | head -1)"
+            return 1
+          }
+          if lanzar VM.Standard.A1.Flex "$OCI_IMG_A1" --shape-config '{"ocpus":2,"memoryInGBs":12}'; then
+            OK="Ampere 2 OCPU / 12 GB"
+          elif lanzar VM.Standard.E2.1.Micro "$OCI_IMG_MICRO"; then
+            OK="Micro"
+          else
+            echo "Sin hueco esta vez. Se reintenta en 10 minutos."; exit 0
+          fi
+          gh issue create -R "$GITHUB_REPOSITORY" --assignee "$GITHUB_REPOSITORY_OWNER" \
+            --title "Maquina creada: $OK" --body "freqtrade-h7 ya esta creada en Oracle. Vuelve al chat de Claude."
+          gh workflow disable oci-reintento -R "$GITHUB_REPOSITORY"
+          echo "CREADA: $OK"
