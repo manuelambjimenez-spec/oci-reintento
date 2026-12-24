@@ -49,7 +49,7 @@ jobs:
           lanzar() {
             local shape=$1 img=$2; shift 2
             local out
-            if out=$(oci compute instance launch -c "$OCI_TENANCY" --availability-domain "$OCI_AD" \
+            if out=$(oci --no-retry compute instance launch -c "$OCI_TENANCY" --availability-domain "$OCI_AD" \
                 --display-name freqtrade-h7 --subnet-id "$OCI_SUBNET" --assign-public-ip true \
                 --ssh-authorized-keys-file ~/ssh.pub --shape "$shape" --image-id "$img" "$@" 2>&1); then
               return 0
