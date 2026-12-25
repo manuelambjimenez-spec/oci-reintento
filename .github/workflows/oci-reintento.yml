@@ -62,20 +62,25 @@ jobs:
             echo "$shape: $(printf '%s' "$out" | grep -o '"message": "[^"]*"' | head -1)"
             return 1
           }
-          # Cada ejecucion sigue probando unos 50 minutos (un intento cada ~3 min),
-          # porque GitHub solo lanza las programadas cada pocas horas.
+          # Cada ejecucion sigue probando unos 50 minutos, porque GitHub solo lanza
+          # las programadas cada pocas horas. Oracle solo admite una peticion cada
+          # ~3 min, asi que se alterna: Ampere en los intentos impares, Micro en los pares.
           OK=""
           FIN=$((SECONDS + 3000))
           N=0
           while [ $SECONDS -lt $FIN ]; do
             N=$((N + 1))
-            if lanzar VM.Standard.A1.Flex "$OCI_IMG_A1" --shape-config '{"ocpus":2,"memoryInGBs":12}'; then
-              OK="Ampere 2 OCPU / 12 GB"; break
-            elif sleep 30 && lanzar VM.Standard.E2.1.Micro "$OCI_IMG_MICRO"; then
-              OK="Micro"; break
+            if [ $((N % 2)) -eq 1 ]; then
+              if lanzar VM.Standard.A1.Flex "$OCI_IMG_A1" --shape-config '{"ocpus":2,"memoryInGBs":12}'; then
+                OK="Ampere 2 OCPU / 12 GB"; break
+              fi
+            else
+              if lanzar VM.Standard.E2.1.Micro "$OCI_IMG_MICRO"; then
+                OK="Micro"; break
+              fi
             fi
             echo "Intento $N sin hueco"
-            sleep 150
+            sleep 170
           done
           if [ -z "$OK" ]; then
             echo "Sin hueco en esta tanda ($N intentos). Se reintenta en la siguiente ejecucion."; exit 0
