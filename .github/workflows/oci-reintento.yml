@@ -9,10 +9,15 @@ permissions:
   actions: write
   issues: write
 
+# Nunca dos ejecuciones a la vez (evita crear dos maquinas)
+concurrency:
+  group: oci-reintento
+  cancel-in-progress: false
+
 jobs:
   intento:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 60
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -57,12 +62,23 @@ jobs:
             echo "$shape: $(printf '%s' "$out" | grep -o '"message": "[^"]*"' | head -1)"
             return 1
           }
-          if lanzar VM.Standard.A1.Flex "$OCI_IMG_A1" --shape-config '{"ocpus":2,"memoryInGBs":12}'; then
-            OK="Ampere 2 OCPU / 12 GB"
-          elif sleep 30 && lanzar VM.Standard.E2.1.Micro "$OCI_IMG_MICRO"; then
-            OK="Micro"
-          else
-            echo "Sin hueco esta vez. Se reintenta en 10 minutos."; exit 0
+          # Cada ejecucion sigue probando unos 50 minutos (un intento cada ~3 min),
+          # porque GitHub solo lanza las programadas cada pocas horas.
+          OK=""
+          FIN=$((SECONDS + 3000))
+          N=0
+          while [ $SECONDS -lt $FIN ]; do
+            N=$((N + 1))
+            if lanzar VM.Standard.A1.Flex "$OCI_IMG_A1" --shape-config '{"ocpus":2,"memoryInGBs":12}'; then
+              OK="Ampere 2 OCPU / 12 GB"; break
+            elif sleep 30 && lanzar VM.Standard.E2.1.Micro "$OCI_IMG_MICRO"; then
+              OK="Micro"; break
+            fi
+            echo "Intento $N sin hueco"
+            sleep 150
+          done
+          if [ -z "$OK" ]; then
+            echo "Sin hueco en esta tanda ($N intentos). Se reintenta en la siguiente ejecucion."; exit 0
           fi
           gh issue create -R "$GITHUB_REPOSITORY" --assignee "$GITHUB_REPOSITORY_OWNER" \
             --title "Maquina creada: $OK" --body "freqtrade-h7 ya esta creada en Oracle. Vuelve al chat de Claude."
